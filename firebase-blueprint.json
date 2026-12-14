@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "PixelRunMatch": {
+      "title": "PixelRunMatch",
+      "description": "Immutable record of a completed Pixel Run match across units.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "description": "Unique deterministic run session identifier.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantKey": {
+          "type": "string",
+          "description": "Normalized participant key combining unit and participant name.",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "participantName": {
+          "type": "string",
+          "description": "Display name or nickname entered by the participant.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "unit": {
+          "type": "string",
+          "description": "Official participating unit.",
+          "enum": [
+            "Maker São Roque",
+            "Maker Barueri",
+            "Maker Santana",
+            "WIT"
+          ]
+        },
+        "characterId": {
+          "type": "string",
+          "description": "Selected official Pixel Run character.",
+          "enum": [
+            "wit",
+            "maker"
+          ]
+        },
+        "score": {
+          "type": "integer",
+          "description": "Final integer score (1 meter = 1 point)."
+        },
+        "distanceMeters": {
+          "type": "integer",
+          "description": "Total distance reached in meters."
+        },
+        "durationSeconds": {
+          "type": "number",
+          "description": "Elapsed match duration in seconds used for anti-tamper physics validation."
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of when the match finished."
+        }
+      },
+      "required": [
+        "matchId",
+        "participantKey",
+        "participantName",
+        "unit",
+        "characterId",
+        "score",
+        "distanceMeters",
+        "durationSeconds",
+        "playedAt"
+      ]
+    },
+    "PixelRunPlayer": {
+      "title": "PixelRunPlayer",
+      "description": "Aggregated best-score record per unique participant and unit for individual and unit rankings.",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "Unique normalized key (unit__name).",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "participantName": {
+          "type": "string",
+          "description": "Participant display name or nickname.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "unit": {
+          "type": "string",
+          "description": "Official participating unit.",
+          "enum": [
+            "Maker São Roque",
+            "Maker Barueri",
+            "Maker Santana",
+            "WIT"
+          ]
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score achieved by this participant."
+        },
+        "bestDistanceMeters": {
+          "type": "integer",
+          "description": "Highest distance in meters achieved by this participant."
+        },
+        "bestCharacterId": {
+          "type": "string",
+          "description": "Character used during the participant's best run.",
+          "enum": [
+            "wit",
+            "maker"
+          ]
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Total recorded matches played by this participant."
+        },
+        "lastMatchId": {
+          "type": "string",
+          "description": "Reference ID of the latest atomic PixelRunMatch document.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest recorded run."
+        }
+      },
+      "required": [
+        "playerId",
+        "participantName",
+        "unit",
+        "bestScore",
+        "bestDistanceMeters",
+        "bestCharacterId",
+        "matchesPlayed",
+        "lastMatchId",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Administrative user marker restricting deletion and moderation operations.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/pixelRunMatches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/PixelRunMatch"
+      },
+      "description": "Append-only match history preserving every completed Pixel Run session."
+    },
+    "/pixelRunPlayers/{playerId}": {
+      "schema": {
+        "$ref": "#/entities/PixelRunPlayer"
+      },
+      "description": "Best-score leaderboard summary per unique participant and unit."
+    },
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Administrative access allowlist."
+    },
+    "/test/connection": {
+      "schema": "ConnectionCheck",
+      "description": "Connectivity verification document."
+    }
+  }
+}

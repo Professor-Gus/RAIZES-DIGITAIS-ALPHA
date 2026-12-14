@@ -1,0 +1,195 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'wit.gustavosantana@educbarueri.sp.gov.br' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidUnit(unit) {
+      return unit is string && unit in ['Maker São Roque', 'Maker Barueri', 'Maker Santana', 'WIT'];
+    }
+
+    function isValidCharacter(charId) {
+      return charId is string && charId in ['wit', 'maker'];
+    }
+
+    function isValidPixelRunMatch(data, matchId) {
+      return data.keys().hasAll([
+          'matchId',
+          'participantKey',
+          'participantName',
+          'unit',
+          'characterId',
+          'score',
+          'distanceMeters',
+          'durationSeconds',
+          'playedAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId',
+          'participantKey',
+          'participantName',
+          'unit',
+          'characterId',
+          'score',
+          'distanceMeters',
+          'durationSeconds',
+          'playedAt'
+        ])
+        && data.matchId == matchId
+        && data.participantKey is string
+        && data.participantKey.size() >= 3
+        && data.participantKey.size() <= 64
+        && data.participantKey.matches('^[a-z0-9_\\-]+$')
+        && data.participantName is string
+        && data.participantName.size() >= 2
+        && data.participantName.size() <= 40
+        && isValidUnit(data.unit)
+        && isValidCharacter(data.characterId)
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 100000
+        && data.distanceMeters is int
+        && data.distanceMeters == data.score
+        && (data.durationSeconds is int || data.durationSeconds is float)
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 36000
+        && data.distanceMeters <= (data.durationSeconds * 25 + 3)
+        && data.playedAt == request.time;
+    }
+
+    function isValidPixelRunPlayer(data, playerId) {
+      return data.keys().hasAll([
+          'playerId',
+          'participantName',
+          'unit',
+          'bestScore',
+          'bestDistanceMeters',
+          'bestCharacterId',
+          'matchesPlayed',
+          'lastMatchId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId',
+          'participantName',
+          'unit',
+          'bestScore',
+          'bestDistanceMeters',
+          'bestCharacterId',
+          'matchesPlayed',
+          'lastMatchId',
+          'updatedAt'
+        ])
+        && data.playerId == playerId
+        && data.playerId.matches('^[a-z0-9_\\-]+$')
+        && data.participantName is string
+        && data.participantName.size() >= 2
+        && data.participantName.size() <= 40
+        && isValidUnit(data.unit)
+        && data.bestScore is int
+        && data.bestScore >= 0
+        && data.bestScore <= 100000
+        && data.bestDistanceMeters is int
+        && data.bestDistanceMeters == data.bestScore
+        && isValidCharacter(data.bestCharacterId)
+        && data.matchesPlayed is int
+        && data.matchesPlayed >= 1
+        && data.matchesPlayed <= 1000000
+        && isValidId(data.lastMatchId)
+        && data.updatedAt == request.time;
+    }
+
+    match /pixelRunMatches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if request.query.limit != null && request.query.limit <= 250;
+      allow create: if isValidId(matchId) && isValidPixelRunMatch(incoming(), matchId);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /pixelRunPlayers/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if request.query.limit != null && request.query.limit <= 250;
+
+      allow create: if isValidId(playerId)
+        && isValidPixelRunPlayer(incoming(), playerId)
+        && incoming().matchesPlayed == 1
+        && existsAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId))
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.participantKey == playerId
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.unit == incoming().unit
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.score == incoming().bestScore
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.characterId == incoming().bestCharacterId
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.playedAt == request.time;
+
+      allow update: if isValidId(playerId)
+        && isValidPixelRunPlayer(incoming(), playerId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'bestScore',
+          'bestDistanceMeters',
+          'bestCharacterId',
+          'matchesPlayed',
+          'lastMatchId',
+          'updatedAt'
+        ])
+        && incoming().playerId == existing().playerId
+        && incoming().participantName == existing().participantName
+        && incoming().unit == existing().unit
+        && incoming().matchesPlayed == existing().matchesPlayed + 1
+        && incoming().lastMatchId != existing().lastMatchId
+        && existsAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId))
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.participantKey == playerId
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.unit == existing().unit
+        && getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.playedAt == request.time
+        && (
+          (
+            getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.score > existing().bestScore
+            && incoming().bestScore == getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.score
+            && incoming().bestCharacterId == getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.characterId
+          )
+          ||
+          (
+            getAfter(/databases/$(database)/documents/pixelRunMatches/$(incoming().lastMatchId)).data.score <= existing().bestScore
+            && incoming().bestScore == existing().bestScore
+            && incoming().bestCharacterId == existing().bestCharacterId
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}
